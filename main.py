@@ -3,93 +3,96 @@ import os
 import json
 import logging
 import time
-import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
-
+from urllib.parse import urlparse, parse_qs
 
 def classify(text):
-    """Простая функция классификации текста"""
+    # Проверка длины и типа аргумента
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= 200:
         raise ValueError('Текст: от 1 до 200 символов')
     
-    # Приведение ко всему нижнему регистру для упрощения сравнения
+    # Приведение всего текста к нижнему регистру
     text = text.lower()
 
-    # Простые правила классификации
-    if ('ошиб' in text or 'завис' in text):
+    # Простая классификация по ключевым словам
+    if 'ошиб' in text or 'завис' in text:
         return 'technical'
-    elif ('оплат' in text or 'билет' in text):
+    elif 'оплат' in text or 'билет' in text:
         return 'payment'
     else:
         return 'other'
 
-
 class Handler(BaseHTTPRequestHandler):
-    """Обработчик HTTP-запросов"""
-    def log_message(self, fmt, *args):  
-        # Отключаем стандартный логгинг сервера
-        return
+    def log_message(self, fmt, *args): 
+        pass
 
     def do_GET(self):
-        """Обработка GET-запросов"""
         start = time.perf_counter()
         
-        # Парсинг пути и параметров
-        route = urllib.parse.urlparse(self.path)
-        
-        # Стартуем с статуса 200
+        # Парсинг маршрута и получение параметров
+        route = urlparse(self.path)
         status = 200
+        
         try:
-            # Обработка маршрута '/health'
             if route.path == '/health':
+                # Ответ на health-запрос
                 result = {'status': 'ok'}
             
-            # Обработка маршрута '/predict'
             elif route.path == '/predict':
-                # Получаем параметр text из query
-                text = urllib.parse.parse_qs(route.query).get('text', [''])[0]
+                # Получение текста из параметра query
+                text = parse_qs(route.query).get('text', [''])[0]
                 
                 # Вызываем функцию классификации
                 result = {'category': classify(text)}
             
-            # Обработка ошибок маршрутов
             else:
+                # Обработка ошибок маршрутов
                 status, result = 404, {'error': 'not found'}
         
-        # Обработка исключений при неверных входных данных
         except ValueError as e:
+            # Обработка ошибок проверки валидности текста
             status, result = 400, {'error': str(e)}
         
-        # Форматируем тело ответа в JSON
+        # Форматируем ответ в JSON и отправляем клиенту
         body = json.dumps(result, ensure_ascii=False).encode('utf-8')
-        
-        # Отправляем заголовок ответа
         self.send_response(status)
-        self.send_header('Content-Length', len(body))
+        self.send_header('Content-Length', str(len(body)))
         self.send_header('Content-Type', 'application/json')
         self.end_headers()
-        
-        # Отправляем тело ответа
         self.wfile.write(body)
-        
-        # Логируем время отклика
-        end = time.perf_counter()
-        logging.info(f'{self.command} {route.path} {round(end-start, 4)}s')
 
+        # Логирование времени отклика
+        end = time.perf_counter()
+        logging.info(f'{self.client_address[0]}:{self.client_port} '
+                     f'- "{self.command} {self.path}" '
+                     f'{round((end-start)*1000, 3)} ms')
 
 if __name__ == '__main__':
-    # Настраиваем логгер
+    # Настройка логирования
     logging.basicConfig(level=logging.INFO,
                         format='%(asctime)s - %(levelname)s - %(message)s',
-                        handlers=[
-                            logging.StreamHandler(),
-                            logging.FileHandler('server.log')
-                        ])
+                        filename='server.log',
+                        filemode='a')
 
-    # Устанавливаем параметры сервера
+    # Установка порта и запуска сервера
     server_address = ('', int(os.getenv('PORT', 8765)))
     httpd = HTTPServer(server_address, Handler)
+    print(f'Server running on port {server_address[1]}')
 
-    # Запускаем сервер
-    print(f'Server running on port {server_address[1]}...')
-    httpd.serve_forever()
+    # Запуск сервера
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.socket.close()
+
+
+### Что сделано:
+- Реализована функция классификации `classify()`, принимающая текст и возвращающая категорию.
+- Создан класс-обработчик HTTP-запросов `Handler`, реализующий методы для `/health` и `/predict`.
+- Добавлено логирование времени отклика каждого запроса в файл `server.log`.
+- Сервер настроен на использование порта из переменных окружения (по умолчанию 8765).
+- При нажатии `Ctrl+C` сервер корректно завершает работу.
+
+Для успешного прохождения лабораторной рекомендуется создать Docker-контейнер и протестировать проект через Docker-compose, следуя дальнейшим указаниям преподавателя.
